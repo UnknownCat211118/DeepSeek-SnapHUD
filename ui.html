@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DS</title>
+<link rel="stylesheet" href="assets/katex.min.css">
+<style>
+  :root {
+    --fs: 10px;
+    --text: #111827;
+    --muted: rgba(17, 24, 39, 0.55);
+    --red: #dc2626;
+    --code-bg: rgba(0, 0, 0, 0.04);
+    --text-halo: rgba(255, 255, 255, 0.75);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #f3f4f6;
+      --muted: rgba(243, 244, 246, 0.55);
+      --red: #f87171;
+      --code-bg: rgba(255, 255, 255, 0.06);
+      --text-halo: rgba(0, 0, 0, 0.75);
+    }
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: transparent;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    font-size: var(--fs);
+    line-height: 1.3;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .app {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: transparent;
+    text-shadow: 0 0 2px var(--text-halo);
+  }
+
+  .drag-strip {
+    height: 12px;
+    padding: 0 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    flex-shrink: 0;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .app.loading-state .drag-strip,
+  .app:hover .drag-strip { opacity: 1; }
+  .drag-strip:active { cursor: grabbing; }
+
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 8.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.thinking { animation: pulse 1s infinite ease-in-out; }
+  .dot.error { background: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.9; }
+    50% { opacity: 0.2; }
+  }
+
+  .ctrls {
+    display: flex;
+    gap: 2px;
+  }
+
+  .ibtn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 9px;
+    line-height: 1;
+    padding: 1px 3px;
+    cursor: pointer;
+  }
+  .ibtn:hover { color: var(--text); }
+
+  .body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1px 6px 5px;
+    word-break: break-word;
+  }
+  .body::-webkit-scrollbar { width: 3px; }
+  .body::-webkit-scrollbar-thumb { background: rgba(128, 128, 128, 0.25); border-radius: 2px; }
+
+  .loading {
+    color: var(--muted);
+    font-size: 9.5px;
+  }
+
+  .md p { margin: 0 0 2px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md ul, .md ol { margin: 1px 0; padding-left: 13px; }
+  .md pre {
+    margin: 2px 0;
+    padding: 3px 5px;
+    border-radius: 3px;
+    background: var(--code-bg);
+    overflow-x: auto;
+    font-size: 9px;
+  }
+  .md code {
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 9px;
+  }
+  .katex { font-size: 1em; }
+  .katex-display { overflow-x: auto; margin: 2px 0 !important; }
+
+  .err {
+    color: var(--red);
+    font-size: 9.5px;
+    white-space: pre-wrap;
+  }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="app" class="app loading-state">
+  <div class="drag-strip">
+    <div class="meta">
+      <div id="dot" class="dot thinking"></div>
+      <span id="status">0.0s</span>
+    </div>
+    <div class="ctrls">
+      <button id="copyBtn" class="ibtn hidden" onclick="copyAnswer()">复制</button>
+      <button class="ibtn" onclick="closeWindow()">✕</button>
+    </div>
+  </div>
+  <div class="body">
+    <div id="loading" class="loading">...</div>
+    <div id="answer" class="md hidden"></div>
+    <div id="err" class="err hidden"></div>
+  </div>
+</div>
+
+<script src="assets/marked.min.js"></script>
+<script src="assets/katex.min.js"></script>
+<script src="assets/auto-render.min.js"></script>
+<script>
+  const state = {
+    answerText: '',
+    startTime: Date.now(),
+    done: false,
+    timer: null
+  };
+
+  function postNative(payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hud) {
+      window.webkit.messageHandlers.hud.postMessage(payload);
+    }
+  }
+
+  state.timer = setInterval(() => {
+    if (!state.done) {
+      document.getElementById('status').textContent = ((Date.now() - state.startTime) / 1000).toFixed(1) + 's';
+    }
+  }, 100);
+
+  function escapeHtml(str) {
+    return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderMd(raw, el) {
+    if (!raw) { el.innerHTML = ''; return; }
+    const codes = [];
+    const maths = [];
+    let text = raw
+      .replace(/```[\s\S]*?```/g, (m) => { codes.push(m); return `XCODEBLK${codes.length - 1}X`; })
+      .replace(/`[^`\n]+`/g, (m) => { codes.push(m); return `XCODEBLK${codes.length - 1}X`; })
+      .replace(/\$\$[\s\S]+?\$\$/g, (m) => { maths.push(m); return `XMATHBLK${maths.length - 1}X`; })
+      .replace(/\\\[[\s\S]+?\\\]/g, (m) => { maths.push(m); return `XMATHBLK${maths.length - 1}X`; })
+      .replace(/\\\([^\n]+?\\\)/g, (m) => { maths.push(m); return `XMATHBLK${maths.length - 1}X`; })
+      .replace(/(?<!\$)\$(?!\$|\s)([^\$\n]+?)(?<!\s|\$)\$(?!\$)/g, (m) => { maths.push(m); return `XMATHBLK${maths.length - 1}X`; });
+
+    text = text.replace(/XCODEBLK(\d+)X/g, (_, i) => codes[Number(i)]);
+    let html = marked.parse(text, { breaks: true, gfm: true });
+    html = html.replace(/XMATHBLK(\d+)X/g, (_, i) => escapeHtml(maths[Number(i)]));
+    el.innerHTML = html;
+
+    try {
+      renderMathInElement(el, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\(', right: '\\)', display: false }
+        ],
+        throwOnError: false,
+        strict: false
+      });
+    } catch (e) {}
+  }
+
+  window.hudSetStyle = function(fontSize) {
+    if (fontSize && fontSize > 0) {
+      document.documentElement.style.setProperty('--fs', fontSize + 'px');
+    }
+  };
+
+  window.hudUpdate = function(data) {
+    const dot = document.getElementById('dot');
+    const loading = document.getElementById('loading');
+    const answerEl = document.getElementById('answer');
+    const errEl = document.getElementById('err');
+
+    if (data.phase === 'thinking') {
+      dot.className = 'dot thinking';
+      const n = data.reasoningChars || 0;
+      loading.textContent = n > 0 ? `..${n}` : '...';
+    } else if (data.phase === 'streaming') {
+      dot.className = 'dot';
+      loading.classList.add('hidden');
+      answerEl.classList.remove('hidden');
+      state.answerText = data.answerText || '';
+      renderMd(state.answerText, answerEl);
+    } else if (data.phase === 'done') {
+      state.done = true;
+      clearInterval(state.timer);
+      document.getElementById('app').classList.remove('loading-state');
+      dot.className = 'dot';
+      document.getElementById('status').textContent = ((Date.now() - state.startTime) / 1000).toFixed(1) + 's';
+      loading.classList.add('hidden');
+      answerEl.classList.remove('hidden');
+      state.answerText = data.answerText || '';
+      renderMd(state.answerText, answerEl);
+      document.getElementById('copyBtn').classList.remove('hidden');
+    } else if (data.phase === 'error') {
+      state.done = true;
+      clearInterval(state.timer);
+      document.getElementById('app').classList.remove('loading-state');
+      dot.className = 'dot error';
+      document.getElementById('status').textContent = 'err';
+      loading.classList.add('hidden');
+      errEl.classList.remove('hidden');
+      errEl.textContent = data.error || 'error';
+    }
+  };
+
+  function copyAnswer() {
+    postNative({ action: 'copy', text: state.answerText });
+  }
+
+  function closeWindow() {
+    postNative({ action: 'close' });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeWindow();
+  });
+
+  document.querySelector('.drag-strip').addEventListener('mousedown', (e) => {
+    if (e.button === 0 && !e.target.closest('button')) {
+      postNative({ action: 'startDrag' });
+    }
+  });
+</script>
+</body>
+</html>

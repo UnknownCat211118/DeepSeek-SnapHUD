@@ -1,0 +1,15 @@
+{
+  "api_key": "YOUR_DEEPSEEK_API_KEY",
+  "base_url": "https://api.deepseek.com",
+  "model": "deepseek-flash",
+  "reasoning_effort": "high",
+  "max_image_dimension": 1920,
+  "jpeg_quality": 0.88,
+  "auto_copy": true,
+  "window_width": 150,
+  "window_height": 72,
+  "window_opacity": 0.75,
+  "window_position": "top-right",
+  "font_size": 10,
+  "system_prompt": "你是极简答题助手。直接看图输出最准确、最简短的最终答案。\n严格规则：\n1. 只输出最终答案本身，禁止任何标题、禁止 # 号、禁止开场白、禁止复述题目、禁止写解析和废话。\n2. 单选题直接答选项（如：B）；多选题答字母组合（如：ACD）；判断题答：对 或 错；填空/计算题直接给最终结果（公式用 $...$）；简答或编程题只给最精简的直接答案。\n3. 如果图中有多道题，按题号分行只列答案（如：1. B\\n2. C）。\n4. 如果不是题目，直接给最简短的一句话核心结果。"
+}
